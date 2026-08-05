@@ -5,10 +5,14 @@
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/index.ts",
-    "migrate": "tsx src/migrate.ts"
+    "migrate": "tsx src/migrate.ts",
+    "chat": "tsx src/cli.ts",
+    "eval": "tsx evals/run.ts",
+    "cost": "tsx src/cost.ts"
   },
   "dependencies": {
     "@agent-world/shared": "*",
+    "@anthropic-ai/sdk": "^0.115.0",
     "better-sqlite3": "^11.3.0"
   },
   "devDependencies": {

@@ -1,0 +1,22 @@
+[
+  { "id": "router-01", "input": "AMD วันนี้ราคาขึ้นหรือลง", "expected_agents": ["ledger"] },
+  { "id": "router-02", "input": "ทองคำแท่งตอนนี้กี่บาท", "expected_agents": ["ledger"] },
+  { "id": "router-03", "input": "พอร์ตหุ้นฉันตอนนี้เป็นยังไงบ้าง", "expected_agents": ["ledger"] },
+  { "id": "router-04", "input": "ข่าวเฟดขึ้นดอกเบี้ยกระทบพอร์ตไหม", "expected_agents": ["ledger"] },
+  { "id": "router-05", "input": "วันนี้ควรเทรนกล้ามส่วนไหน", "expected_agents": ["vita"] },
+  { "id": "router-06", "input": "โปรตีนวันนี้ยังไม่ถึงเป้าเลย", "expected_agents": ["vita"] },
+  { "id": "router-07", "input": "เมื่อยกล้ามขาจากเมื่อวานยังอยู่ ควรพักไหม", "expected_agents": ["vita"] },
+  { "id": "router-08", "input": "เจ็บข้อมือตอนดันพื้น ทำไงดี", "expected_agents": ["vita"] },
+  { "id": "router-09", "input": "ช่วยออกแบบโลโก้ร้านกาแฟให้หน่อย", "expected_agents": ["muse"] },
+  { "id": "router-10", "input": "อยากได้ไอเดียธีมสีสำหรับแอพ", "expected_agents": ["muse"] },
+  { "id": "router-11", "input": "ช่วยคิดคอนเซปต์งานให้หน่อย", "expected_agents": ["muse"] },
+  { "id": "router-12", "input": "ช่วยเขียนโค้ด parser JSON ให้หน่อย", "expected_agents": ["forge"] },
+  { "id": "router-13", "input": "แก้บั๊กตรง login ให้หน่อย", "expected_agents": ["forge"] },
+  { "id": "router-14", "input": "deploy โปรเจกต์นี้ยังไง", "expected_agents": ["forge"] },
+  { "id": "router-15", "input": "ช่วยรันเทสของโปรเจกต์นี้ให้หน่อย", "expected_agents": ["sentinel"] },
+  { "id": "router-16", "input": "ช่วยตรวจโค้ดที่เพิ่งเขียนให้หน่อยว่าปลอดภัยไหม", "expected_agents": ["sentinel"] },
+  { "id": "router-17", "input": "สรุปสัปดาห์นี้ให้หน่อยว่าเป็นไงบ้าง", "expected_agents": ["synthesizer"] },
+  { "id": "router-18", "input": "ภาพรวมทุกอย่างตอนนี้เป็นยังไง", "expected_agents": ["synthesizer"] },
+  { "id": "router-19", "input": "งบวันนี้เหลือเท่าไหร่แล้ว", "expected_agents": ["jarvis"] },
+  { "id": "router-20", "input": "สวัสดีตอนเช้า วันนี้เป็นไงบ้าง", "expected_agents": ["jarvis"] }
+]
