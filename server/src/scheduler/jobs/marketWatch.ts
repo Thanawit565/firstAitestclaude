@@ -1,6 +1,5 @@
 /** Market Watch ตาม docs/03 §7 (ทุก 30 นาที) — เช็คข่าวใหม่ด้วยโค้ดล้วนก่อน มีถึงค่อยเรียก Ledger */
 import { randomUUID } from "node:crypto";
-import type Anthropic from "@anthropic-ai/sdk";
 import type Database from "better-sqlite3";
 import type { Envelope } from "@agent-world/shared";
 import { runAgent } from "../../agents/base.js";
@@ -31,7 +30,6 @@ export function filterFreshNews<T extends { published_at: string }>(items: T[], 
 }
 
 export async function runMarketWatch(
-  client: Anthropic,
   db: Database.Database,
   model: string,
   budgetConfig: BudgetConfig,
@@ -63,7 +61,6 @@ export async function runMarketWatch(
   const userMessage = `มีข่าวใหม่ ${freshItems.length} ชิ้นที่แตะสัญลักษณ์ในพอร์ต (Market Watch อัตโนมัติ):\n${titles}\n\nช่วยสรุปผลกระทบให้หน่อย`;
 
   const { envelope, usage } = await runAgent({
-    client,
     agent: "ledger",
     model,
     systemPrompt,

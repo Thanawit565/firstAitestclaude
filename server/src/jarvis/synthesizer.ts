@@ -1,7 +1,6 @@
 /** Synthesizer — ใช้เฉพาะโหมดข้ามโดเมน (Flow B, docs/03 §3) เรียบเรียงจาก digest ของแต่ละ agent เท่านั้น */
-import type Anthropic from "@anthropic-ai/sdk";
-import type { AgentName, Envelope } from "@agent-world/shared";
-import { runAgent } from "../agents/base.js";
+import type { AgentName } from "@agent-world/shared";
+import { runAgent, type AgentRunResult } from "../agents/base.js";
 
 export const SYNTHESIZER_SYSTEM_PROMPT = `คุณคือ JARVIS หัวหน้าเลขาส่วนตัว รายงานต่อเจ้าของระบบคนเดียว
 
@@ -28,7 +27,6 @@ export const SYNTHESIZER_SYSTEM_PROMPT = `คุณคือ JARVIS หัวห
 ห้ามทำ: เขียนเกิน 250 คำ · ใส่ emoji · ชมผู้ใช้โดยไม่มีเนื้อหา · สรุปซ้ำสิ่งที่เพิ่งพูดไป`;
 
 export interface SynthesizeInput {
-  client: Anthropic;
   model: string;
   question: string;
   /** digest[agent] ที่อ่านมาจากตาราง digests แล้ว — ยังไม่เรียก agent จริง (ฟรี ตาม Flow B ขั้นที่ 2) */
@@ -36,7 +34,7 @@ export interface SynthesizeInput {
   traceId: string;
 }
 
-export async function synthesize(input: SynthesizeInput): Promise<Envelope> {
+export async function synthesize(input: SynthesizeInput): Promise<AgentRunResult> {
   const digestEntries = Object.entries(input.digests).filter(([, summary]) => summary);
   const digestBlock =
     digestEntries.length > 0
@@ -45,8 +43,7 @@ export async function synthesize(input: SynthesizeInput): Promise<Envelope> {
 
   const userMessage = `คำถามจากผู้ใช้: ${input.question}\n\nสรุปย่อจากแต่ละ agent:\n${digestBlock}`;
 
-  const { envelope } = await runAgent({
-    client: input.client,
+  return runAgent({
     agent: "jarvis",
     model: input.model,
     systemPrompt: SYNTHESIZER_SYSTEM_PROMPT,
@@ -54,5 +51,4 @@ export async function synthesize(input: SynthesizeInput): Promise<Envelope> {
     userMessage,
     traceId: input.traceId,
   });
-  return envelope;
 }

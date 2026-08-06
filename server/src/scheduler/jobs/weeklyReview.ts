@@ -1,6 +1,5 @@
 /** Weekly Review ตาม docs/03 §7 (อาทิตย์ 20:00) — สรุปทุกโดเมนจาก digest ที่มีอยู่แล้ว ไม่เรียก agent ใหม่ (ถูกกว่า) */
 import { randomUUID } from "node:crypto";
-import type Anthropic from "@anthropic-ai/sdk";
 import type Database from "better-sqlite3";
 import { AGENTS, type AgentName, type Envelope } from "@agent-world/shared";
 import { synthesize } from "../../jarvis/synthesizer.js";
@@ -10,7 +9,6 @@ import { logSchedulerUsage } from "../usageLog.js";
 export type WeeklyReviewResult = { ran: true; envelope: Envelope; traceId: string } | { ran: false; reason: string };
 
 export async function runWeeklyReview(
-  client: Anthropic,
   db: Database.Database,
   model: string,
   budgetConfig: BudgetConfig,
@@ -25,18 +23,13 @@ export async function runWeeklyReview(
     if (row?.summary) digests[agent] = row.summary;
   }
 
-  const envelope = await synthesize({
-    client,
+  const { envelope, usage } = await synthesize({
     model,
     question: "สรุปภาพรวมสัปดาห์นี้ทุกโดเมน พร้อมชี้แพทเทิร์นที่เห็น (Weekly Review อัตโนมัติ)",
     digests,
     traceId,
   });
-  logSchedulerUsage(db, traceId, "jarvis", model, {
-    input_tokens: envelope.usage.input,
-    output_tokens: envelope.usage.output,
-    cache_read_tokens: 0,
-  });
+  logSchedulerUsage(db, traceId, "jarvis", model, usage);
 
   const now = new Date().toISOString();
   db.prepare(

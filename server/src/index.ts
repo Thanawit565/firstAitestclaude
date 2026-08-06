@@ -2,12 +2,12 @@ import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import Fastify, { type FastifyReply } from "fastify";
-import Anthropic from "@anthropic-ai/sdk";
 import { openDb } from "./db.js";
 import { runAgent } from "./agents/base.js";
+import { hasAgentCredential, MISSING_CREDENTIAL_MESSAGE } from "./agents/auth.js";
 import { isSupportedAgent, loadAgentPrompt, loadAgentTools, type SupportedAgent } from "./agents/registry.js";
 import { applyMemoryWrites, formatMemoryForPrompt, getWorkingMemory, updateDigest } from "./memory/workingMemory.js";
-import { checkBudgetBeforeRequest, estimateCostUsd } from "./budget.js";
+import { checkBudgetBeforeRequest } from "./budget.js";
 import { validateEnvelope } from "./jarvis/validator.js";
 import { routeByKeyword } from "./jarvis/router.js";
 
@@ -88,9 +88,8 @@ fastify.post<{ Body: MessageBody }>("/api/message", async (request, reply) => {
     }
     const agent: SupportedAgent = target.agent;
 
-    const apiKey = process.env.ANTHROPIC_API_KEY;
-    if (!apiKey) {
-      sendEvent(reply, "error", { message: "เซิร์ฟเวอร์ยังไม่ได้ตั้งค่า ANTHROPIC_API_KEY", recoverable: false });
+    if (!hasAgentCredential()) {
+      sendEvent(reply, "error", { message: MISSING_CREDENTIAL_MESSAGE, recoverable: false });
       return;
     }
 
@@ -102,13 +101,11 @@ fastify.post<{ Body: MessageBody }>("/api/message", async (request, reply) => {
 
     sendEvent(reply, "status", { agent, state: "thinking" });
 
-    const client = new Anthropic({ apiKey });
     const basePrompt = loadAgentPrompt(agent);
     const memory = getWorkingMemory(db, agent);
     const systemPrompt = `${basePrompt}\n\n## ความจำล่าสุด\n${formatMemoryForPrompt(memory)}`;
 
     const { envelope: rawEnvelope, usage } = await runAgent({
-      client,
       agent,
       model,
       systemPrompt,
@@ -144,7 +141,7 @@ fastify.post<{ Body: MessageBody }>("/api/message", async (request, reply) => {
     }
 
     const now = new Date().toISOString();
-    const costUsd = estimateCostUsd(model, usage.input_tokens, usage.output_tokens);
+    const costUsd = usage.cost_usd;
     db.prepare(
       `INSERT INTO messages (ts, direction, agent, content, envelope_json, trace_id) VALUES (?, 'user', NULL, ?, NULL, ?)`,
     ).run(now, userText, traceId);

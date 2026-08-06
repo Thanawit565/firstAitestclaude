@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import Anthropic from "@anthropic-ai/sdk";
 import { openDb } from "./db.js";
 import { runAgent } from "./agents/base.js";
+import { hasAgentCredential, MISSING_CREDENTIAL_MESSAGE } from "./agents/auth.js";
 import { isSupportedAgent, loadAgentPrompt, loadAgentTools, SUPPORTED_AGENTS } from "./agents/registry.js";
 import { applyMemoryWrites, formatMemoryForPrompt, getWorkingMemory, updateDigest } from "./memory/workingMemory.js";
-import { checkBudgetBeforeRequest, estimateCostUsd } from "./budget.js";
+import { checkBudgetBeforeRequest } from "./budget.js";
 import { validateEnvelope } from "./jarvis/validator.js";
 
 try {
@@ -28,14 +28,12 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) {
-    console.error("ไม่พบ ANTHROPIC_API_KEY — สร้างไฟล์ .env จาก .env.example แล้วใส่ key ก่อน");
+  if (!hasAgentCredential()) {
+    console.error(MISSING_CREDENTIAL_MESSAGE);
     process.exit(1);
   }
 
   const db = openDb(process.env.DB_PATH ?? "./data/agentworld.db");
-  const client = new Anthropic({ apiKey });
   const model = process.env.MODEL_DEFAULT ?? "claude-sonnet-5";
   const traceId = randomUUID();
 
@@ -61,7 +59,6 @@ async function main(): Promise<void> {
   const systemPrompt = `${basePrompt}\n\n## ความจำล่าสุด\n${formatMemoryForPrompt(memory)}`;
 
   const { envelope: rawEnvelope, usage } = await runAgent({
-    client,
     agent: agentName,
     model,
     systemPrompt,
@@ -84,7 +81,7 @@ async function main(): Promise<void> {
   );
 
   const now = new Date().toISOString();
-  const costUsd = estimateCostUsd(model, usage.input_tokens, usage.output_tokens);
+  const costUsd = usage.cost_usd;
   db.prepare(
     `INSERT INTO messages (ts, direction, agent, content, envelope_json, trace_id) VALUES (?, 'user', NULL, ?, NULL, ?)`,
   ).run(now, userText, traceId);

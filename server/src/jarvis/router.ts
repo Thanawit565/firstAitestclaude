@@ -1,5 +1,5 @@
 /** Router — ตารางคีย์เวิร์ดก่อนเสมอ (โค้ดล้วน, deterministic) → Haiku เฉพาะเคสกำกวม (docs/02 §1.1) */
-import type Anthropic from "@anthropic-ai/sdk";
+import { query } from "@anthropic-ai/claude-agent-sdk";
 import { AGENTS, type AgentName } from "@agent-world/shared";
 
 export type RouteTarget = AgentName | "synthesizer";
@@ -50,41 +50,50 @@ export const ROUTER_SYSTEM_PROMPT = `คุณคือ Router ของระ�
 
 const KNOWN_TARGETS = new Set<RouteTarget>([...AGENTS, "synthesizer"]);
 
-function parseRouterResponse(text: string): RouteResult {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    throw new Error(`Router: Haiku ไม่ได้ตอบเป็น JSON ที่ parse ได้ — "${text}"`);
-  }
-  const candidate = parsed as Partial<RouteResult>;
+const ROUTE_RESULT_JSON_SCHEMA = {
+  type: "object",
+  properties: {
+    agents: { type: "array", items: { type: "string", enum: [...KNOWN_TARGETS] } },
+    confidence: { type: "number" },
+    reason: { type: "string" },
+    clarify: { type: "string" },
+  },
+  required: ["agents", "confidence", "reason"],
+};
+
+function parseRouterResponse(candidate: unknown): RouteResult {
+  const c = candidate as Partial<RouteResult> | undefined;
   if (
-    !Array.isArray(candidate.agents) ||
-    candidate.agents.some((a) => !KNOWN_TARGETS.has(a as RouteTarget)) ||
-    typeof candidate.confidence !== "number" ||
-    typeof candidate.reason !== "string"
+    !c ||
+    !Array.isArray(c.agents) ||
+    c.agents.some((a) => !KNOWN_TARGETS.has(a as RouteTarget)) ||
+    typeof c.confidence !== "number" ||
+    typeof c.reason !== "string"
   ) {
-    throw new Error(`Router: รูปแบบ JSON ไม่ตรงสัญญา — ${text}`);
+    throw new Error(`Router: รูปแบบผลลัพธ์ไม่ตรงสัญญา — ${JSON.stringify(candidate)}`);
   }
-  return candidate as RouteResult;
+  return c as RouteResult;
 }
 
-export async function routeMessage(
-  client: Anthropic,
-  model: string,
-  text: string,
-): Promise<RouteResult> {
+export async function routeMessage(model: string, text: string): Promise<RouteResult> {
   const keywordResult = routeByKeyword(text);
   if (keywordResult) return keywordResult;
 
-  const response = await client.messages.create({
-    model,
-    max_tokens: 300,
-    temperature: 0,
-    system: ROUTER_SYSTEM_PROMPT,
-    messages: [{ role: "user", content: text }],
-  });
-  const textBlock = response.content.find((b): b is Anthropic.TextBlock => b.type === "text");
-  if (!textBlock) throw new Error("Router: Haiku ไม่ได้ตอบกลับเป็นข้อความ");
-  return parseRouterResponse(textBlock.text.trim());
+  let structuredOutput: unknown;
+  for await (const message of query({
+    prompt: text,
+    options: {
+      model,
+      systemPrompt: ROUTER_SYSTEM_PROMPT,
+      tools: [],
+      outputFormat: { type: "json_schema", schema: ROUTE_RESULT_JSON_SCHEMA },
+      maxTurns: 2,
+    },
+  })) {
+    if (message.type === "result" && message.subtype === "success" && "structured_output" in message) {
+      structuredOutput = message.structured_output;
+    }
+  }
+  if (!structuredOutput) throw new Error("Router: Haiku ไม่ได้ผลลัพธ์แบบ structured output ที่ตรงสคีมา");
+  return parseRouterResponse(structuredOutput);
 }

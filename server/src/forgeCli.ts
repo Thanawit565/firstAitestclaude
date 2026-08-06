@@ -2,12 +2,12 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import Anthropic from "@anthropic-ai/sdk";
 import { openDb } from "./db.js";
 import { runAgent } from "./agents/base.js";
+import { hasAgentCredential, MISSING_CREDENTIAL_MESSAGE } from "./agents/auth.js";
 import { forgeTools } from "./tools/forge.js";
 import { sentinelTools } from "./tools/sentinel.js";
-import { checkBudgetBeforeRequest, estimateCostUsd } from "./budget.js";
+import { checkBudgetBeforeRequest } from "./budget.js";
 import { runForgeSentinelLoop } from "./forge/stateMachine.js";
 
 try {
@@ -25,14 +25,12 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) {
-    console.error("ไม่พบ ANTHROPIC_API_KEY — สร้างไฟล์ .env จาก .env.example แล้วใส่ key ก่อน");
+  if (!hasAgentCredential()) {
+    console.error(MISSING_CREDENTIAL_MESSAGE);
     process.exit(1);
   }
 
   const db = openDb(process.env.DB_PATH ?? "./data/agentworld.db");
-  const client = new Anthropic({ apiKey });
   const sonnetModel = process.env.MODEL_DEFAULT ?? "claude-sonnet-5";
   const opusModel = process.env.MODEL_HEAVY ?? "claude-opus-5";
   const traceId = randomUUID();
@@ -52,9 +50,13 @@ async function main(): Promise<void> {
   const forgePrompt = readFileSync(join(__dirname, "agents/prompts/forge.md"), "utf-8");
   const sentinelPrompt = readFileSync(join(__dirname, "agents/prompts/sentinel.md"), "utf-8");
 
-  function logUsage(agent: "forge" | "sentinel", model: string, usage: { input_tokens: number; output_tokens: number; cache_read_tokens: number }): void {
+  function logUsage(
+    agent: "forge" | "sentinel",
+    model: string,
+    usage: { input_tokens: number; output_tokens: number; cache_read_tokens: number; cost_usd: number },
+  ): void {
     const now = new Date().toISOString();
-    const costUsd = estimateCostUsd(model, usage.input_tokens, usage.output_tokens);
+    const costUsd = usage.cost_usd;
     db.prepare(
       `INSERT INTO usage_log (ts, trace_id, agent, model, input_tokens, output_tokens, cache_read_tokens, cost_usd, triggered_by)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'user')`,
@@ -73,7 +75,6 @@ async function main(): Promise<void> {
         : `งาน: ${task}\n\nรอบที่ ${round} (รอบแรก — เริ่มจากเขียนแผนก่อน)`;
 
       const { envelope, usage } = await runAgent({
-        client,
         agent: "forge",
         model,
         systemPrompt: forgePrompt,
@@ -91,7 +92,6 @@ async function main(): Promise<void> {
       const userMessage = `งานที่ต้องตรวจ: ${task}\n\nรอบที่ ${round} — สิ่งที่ Forge รายงานว่าทำ:\n${forgeEnvelope.message}\n\nใช้ readFile/listFiles/runTests ตรวจจริง ห้ามเชื่อคำอ้างของ Forge เฉยๆ`;
 
       const { envelope, usage } = await runAgent({
-        client,
         agent: "sentinel",
         model: sonnetModel,
         systemPrompt: sentinelPrompt,

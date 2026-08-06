@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { promisify } from "node:util";
+import { z } from "zod";
 import type { ToolDef } from "../agents/base.js";
 import { ensureWorkspaceRoot, resolveWorkspacePath, WORKSPACE_ROOT } from "../forge/workspace.js";
 
@@ -26,10 +27,8 @@ export function sentinelTools(): ToolDef[] {
     {
       name: "readFile",
       description: "อ่านไฟล์ในขอบเขต workspace/ เท่านั้น",
-      input_schema: {
-        type: "object",
-        properties: { path: { type: "string" } },
-        required: ["path"],
+      inputSchema: {
+        path: z.string(),
       },
       handler: async (raw) => {
         const input = raw as unknown as ReadFileInput;
@@ -40,9 +39,8 @@ export function sentinelTools(): ToolDef[] {
     {
       name: "listFiles",
       description: "แสดงรายชื่อไฟล์ในขอบเขต workspace/",
-      input_schema: {
-        type: "object",
-        properties: { path: { type: "string" } },
+      inputSchema: {
+        path: z.string().optional(),
       },
       handler: async (raw) => {
         const input = raw as unknown as { path?: string };
@@ -57,10 +55,8 @@ export function sentinelTools(): ToolDef[] {
     {
       name: "runTests",
       description: `รันเทสจริงจาก allowlist เท่านั้น: ${Object.keys(ALLOWED_COMMANDS).join(", ")} — ต้องใช้ผลนี้ ห้ามอนุมานจากการอ่านโค้ด`,
-      input_schema: {
-        type: "object",
-        properties: { command: { type: "string", enum: Object.keys(ALLOWED_COMMANDS) } },
-        required: ["command"],
+      inputSchema: {
+        command: z.string().describe(`หนึ่งใน: ${Object.keys(ALLOWED_COMMANDS).join(", ")}`),
       },
       handler: async (raw) => {
         const input = raw as unknown as RunTestsInput;

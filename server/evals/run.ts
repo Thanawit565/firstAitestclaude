@@ -2,20 +2,19 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import Anthropic from "@anthropic-ai/sdk";
 import type { Envelope } from "@agent-world/shared";
 import { openDb } from "../src/db.js";
 import { runAgent } from "../src/agents/base.js";
+import { hasAgentCredential, MISSING_CREDENTIAL_MESSAGE } from "../src/agents/auth.js";
 import { loadAgentPrompt, loadAgentTools, type SupportedAgent } from "../src/agents/registry.js";
 import { routeByKeyword, routeMessage, type RouteTarget } from "../src/jarvis/router.js";
-import { estimateCostUsd } from "../src/budget.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
 try {
   process.loadEnvFile?.(join(__dirname, "../../.env"));
 } catch {
-  // ไม่มี .env — จะถูกจับด้วยเช็ค ANTHROPIC_API_KEY ด้านล่างแทน
+  // ไม่มี .env — จะถูกจับด้วยเช็ค credential ด้านล่างแทน
 }
 
 interface EvalCase {
@@ -39,20 +38,18 @@ interface SuiteResult {
   costUsd: number;
 }
 
-async function runAgentEvals(client: Anthropic, agent: SupportedAgent, model: string): Promise<SuiteResult> {
+async function runAgentEvals(agent: SupportedAgent, model: string): Promise<SuiteResult> {
   const cases: EvalCase[] = JSON.parse(readFileSync(join(__dirname, `${agent}.json`), "utf-8"));
   const basePrompt = loadAgentPrompt(agent);
 
   let passed = 0;
-  let inputTokens = 0;
-  let outputTokens = 0;
+  let costUsd = 0;
 
   for (const testCase of cases) {
     const dir = mkdtempSync(join(tmpdir(), "agentworld-eval-"));
     const db = openDb(join(dir, "eval.db"));
     try {
       const { envelope, usage } = await runAgent({
-        client,
         agent,
         model,
         systemPrompt: basePrompt,
@@ -60,8 +57,7 @@ async function runAgentEvals(client: Anthropic, agent: SupportedAgent, model: st
         userMessage: testCase.input,
         traceId: `eval-${testCase.id}`,
       });
-      inputTokens += usage.input_tokens;
-      outputTokens += usage.output_tokens;
+      costUsd += usage.cost_usd;
 
       const failures = checkCase(testCase, envelope);
       if (failures.length === 0) {
@@ -77,11 +73,10 @@ async function runAgentEvals(client: Anthropic, agent: SupportedAgent, model: st
     }
   }
 
-  const costUsd = estimateCostUsd(model, inputTokens, outputTokens);
   return { passed, total: cases.length, costUsd };
 }
 
-async function runRouterEvals(client: Anthropic, routerModel: string): Promise<SuiteResult> {
+async function runRouterEvals(routerModel: string): Promise<SuiteResult> {
   const cases: RouterEvalCase[] = JSON.parse(readFileSync(join(__dirname, "router.json"), "utf-8"));
 
   let passed = 0;
@@ -92,7 +87,7 @@ async function runRouterEvals(client: Anthropic, routerModel: string): Promise<S
     let result = routeByKeyword(testCase.input);
     if (!result) {
       haikuCalls++;
-      result = await routeMessage(client, routerModel, testCase.input);
+      result = await routeMessage(routerModel, testCase.input);
     }
 
     const correct = testCase.expected_agents.every((a) => result.agents.includes(a));
@@ -127,29 +122,27 @@ function checkCase(testCase: EvalCase, envelope: Envelope): string[] {
 }
 
 async function main(): Promise<void> {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) {
-    console.error("ไม่พบ ANTHROPIC_API_KEY — สร้าง .env จาก .env.example ก่อนรัน eval");
+  if (!hasAgentCredential()) {
+    console.error(MISSING_CREDENTIAL_MESSAGE);
     process.exit(1);
   }
-  const client = new Anthropic({ apiKey });
   const model = process.env.MODEL_DEFAULT ?? "claude-sonnet-5";
   const routerModel = process.env.MODEL_ROUTER ?? "claude-haiku-4-5-20251001";
 
   console.log("== router ==");
-  const router = await runRouterEvals(client, routerModel);
+  const router = await runRouterEvals(routerModel);
   console.log(`router: ${router.passed}/${router.total} ผ่าน (ต้องการ ≥ 18/20 ตาม docs/05 §3 Phase 2)`);
 
   console.log("\n== vita ==");
-  const vita = await runAgentEvals(client, "vita", model);
+  const vita = await runAgentEvals("vita", model);
   console.log(`vita: ${vita.passed}/${vita.total} ผ่าน · ต้นทุนประมาณ $${vita.costUsd.toFixed(4)}`);
 
   console.log("\n== ledger ==");
-  const ledger = await runAgentEvals(client, "ledger", model);
+  const ledger = await runAgentEvals("ledger", model);
   console.log(`ledger: ${ledger.passed}/${ledger.total} ผ่าน · ต้นทุนประมาณ $${ledger.costUsd.toFixed(4)}`);
 
   console.log("\n== muse ==");
-  const muse = await runAgentEvals(client, "muse", model);
+  const muse = await runAgentEvals("muse", model);
   console.log(`muse: ${muse.passed}/${muse.total} ผ่าน · ต้นทุนประมาณ $${muse.costUsd.toFixed(4)}`);
 
   const allPassed = vita.passed === vita.total && ledger.passed === ledger.total && muse.passed === muse.total;

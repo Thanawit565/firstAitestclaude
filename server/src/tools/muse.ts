@@ -1,4 +1,5 @@
 import type Database from "better-sqlite3";
+import { z } from "zod";
 import type { ToolDef } from "../agents/base.js";
 
 interface SaveConceptInput {
@@ -19,10 +20,9 @@ export function museTools(db: Database.Database): ToolDef[] {
     {
       name: "saveConcept",
       description: "บันทึกคอนเซปต์ที่สรุปได้แล้วลงฐานข้อมูล",
-      input_schema: {
-        type: "object",
-        properties: { title: { type: "string" }, content: { type: "string" } },
-        required: ["title", "content"],
+      inputSchema: {
+        title: z.string(),
+        content: z.string(),
       },
       handler: async (raw) => {
         const input = raw as unknown as SaveConceptInput;
@@ -35,10 +35,8 @@ export function museTools(db: Database.Database): ToolDef[] {
     {
       name: "genImage",
       description: "สร้างไฟล์ภาพจริงจาก prompt — ยังไม่ได้ต่อเครื่องมือจริงในระบบนี้ เรียกแล้วจะได้ error กลับมาเสมอ",
-      input_schema: {
-        type: "object",
-        properties: { prompt: { type: "string" } },
-        required: ["prompt"],
+      inputSchema: {
+        prompt: z.string(),
       },
       handler: async (raw) => {
         const { prompt } = raw as unknown as GenImageInput;

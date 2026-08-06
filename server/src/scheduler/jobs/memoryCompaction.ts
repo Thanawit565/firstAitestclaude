@@ -1,5 +1,5 @@
 /** Memory Compaction ตาม docs/03 §7 (02:00 ทุกวัน) — ยุบ working_memory ที่เกินเพดานด้วย Haiku + อัปเดต digest */
-import type Anthropic from "@anthropic-ai/sdk";
+import { query } from "@anthropic-ai/claude-agent-sdk";
 import type Database from "better-sqlite3";
 import { AGENTS, type AgentName } from "@agent-world/shared";
 import { formatMemoryForPrompt, getWorkingMemory, updateDigest } from "../../memory/workingMemory.js";
@@ -22,7 +22,6 @@ export function needsCompaction(factCount: number, formattedLength: number): boo
 }
 
 export async function runMemoryCompaction(
-  client: Anthropic,
   db: Database.Database,
   haikuModel: string,
   budgetConfig: BudgetConfig,
@@ -44,21 +43,31 @@ export async function runMemoryCompaction(
       continue;
     }
 
-    const response = await client.messages.create({
-      model: haikuModel,
-      max_tokens: 300,
-      system:
-        "คุณคือระบบสรุปความจำ สรุปรายการข้อเท็จจริงต่อไปนี้ให้เหลือไม่เกิน 400 ตัวอักษร เก็บเฉพาะสิ่งที่ agent ตัวนี้ต้องรู้ระยะยาว ตอบเป็นข้อความล้วน ห้ามมี markdown",
-      messages: [{ role: "user", content: formatted }],
-    });
-    logSchedulerUsage(db, traceId, agent, haikuModel, {
-      input_tokens: response.usage.input_tokens,
-      output_tokens: response.usage.output_tokens,
-      cache_read_tokens: response.usage.cache_read_input_tokens ?? 0,
-    });
+    let summaryText: string | undefined;
+    let compactionUsage = { input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cost_usd: 0 };
+    for await (const message of query({
+      prompt: formatted,
+      options: {
+        model: haikuModel,
+        systemPrompt:
+          "คุณคือระบบสรุปความจำ สรุปรายการข้อเท็จจริงต่อไปนี้ให้เหลือไม่เกิน 400 ตัวอักษร เก็บเฉพาะสิ่งที่ agent ตัวนี้ต้องรู้ระยะยาว ตอบเป็นข้อความล้วน ห้ามมี markdown",
+        tools: [],
+        maxTurns: 2,
+      },
+    })) {
+      if (message.type === "result") {
+        compactionUsage = {
+          input_tokens: message.usage?.input_tokens ?? 0,
+          output_tokens: message.usage?.output_tokens ?? 0,
+          cache_read_tokens: message.usage?.cache_read_input_tokens ?? 0,
+          cost_usd: message.total_cost_usd ?? 0,
+        };
+        if (message.subtype === "success") summaryText = message.result;
+      }
+    }
+    logSchedulerUsage(db, traceId, agent, haikuModel, compactionUsage);
 
-    const textBlock = response.content.find((b): b is Anthropic.TextBlock => b.type === "text");
-    const summary = (textBlock?.text ?? "(สรุปไม่สำเร็จ)").slice(0, 400);
+    const summary = (summaryText ?? "(สรุปไม่สำเร็จ)").slice(0, 400);
     updateDigest(db, agent, summary);
 
     // ยุบชั้น 2: เก็บแถวล่าสุดไว้ ของเก่ายังอยู่ใน raw_events (ชั้น 1) เดิม ไม่ได้ลบทิ้งจากระบบทั้งหมด

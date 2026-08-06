@@ -1,6 +1,5 @@
 /** Morning Brief ตาม docs/03 §7 (07:00 ทุกวัน) — Vita เสนอแผนวัน + Ledger สรุปตลาด → Synthesizer รวมเป็นข้อความเดียว */
 import { randomUUID } from "node:crypto";
-import type Anthropic from "@anthropic-ai/sdk";
 import type Database from "better-sqlite3";
 import type { Envelope } from "@agent-world/shared";
 import { runAgent } from "../../agents/base.js";
@@ -20,7 +19,6 @@ export type MorningBriefResult =
   | { ran: false; reason: string };
 
 export async function runMorningBrief(
-  client: Anthropic,
   db: Database.Database,
   model: string,
   budgetConfig: BudgetConfig,
@@ -37,7 +35,6 @@ export async function runMorningBrief(
     const systemPrompt = `${basePrompt}\n\n## ความจำล่าสุด\n${formatMemoryForPrompt(memory)}`;
 
     const { envelope, usage } = await runAgent({
-      client,
       agent,
       model,
       systemPrompt,
@@ -51,18 +48,13 @@ export async function runMorningBrief(
     parts[agent] = envelope.message;
   }
 
-  const combined = await synthesize({
-    client,
+  const { envelope: combined, usage: synthUsage } = await synthesize({
     model,
     question: "สรุป Morning Brief วันนี้จากผลของ Vita และ Ledger ด้านบน",
     digests: parts,
     traceId,
   });
-  logSchedulerUsage(db, traceId, "jarvis", model, {
-    input_tokens: combined.usage.input,
-    output_tokens: combined.usage.output,
-    cache_read_tokens: 0,
-  });
+  logSchedulerUsage(db, traceId, "jarvis", model, synthUsage);
 
   const now = new Date().toISOString();
   db.prepare(

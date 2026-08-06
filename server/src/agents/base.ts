@@ -1,10 +1,12 @@
-import Anthropic from "@anthropic-ai/sdk";
+import { createSdkMcpServer, query, tool, type SdkMcpToolDefinition } from "@anthropic-ai/claude-agent-sdk";
+import { z } from "zod";
 import { Envelope, type AgentName, type Envelope as EnvelopeType } from "@agent-world/shared";
 
 export interface ToolDef {
   name: string;
   description: string;
-  input_schema: Anthropic.Tool.InputSchema;
+  /** Agent SDK บังคับให้ tool schema ของ TypeScript เป็น Zod field map เท่านั้น (ไม่รับ JSON Schema ดิบ) */
+  inputSchema: Record<string, z.ZodTypeAny>;
   handler: (input: Record<string, unknown>) => Promise<unknown>;
 }
 
@@ -12,6 +14,8 @@ export interface AgentUsage {
   input_tokens: number;
   output_tokens: number;
   cache_read_tokens: number;
+  /** ประมาณการจาก Agent SDK เอง (total_cost_usd) — เป็นค่าประมาณฝั่ง client ไม่ใช่ตัวเลขบิลจริง */
+  cost_usd: number;
 }
 
 export interface AgentRunResult {
@@ -19,81 +23,7 @@ export interface AgentRunResult {
   usage: AgentUsage;
 }
 
-const EMIT_ENVELOPE_TOOL = "emit_envelope";
-const MAX_TOOL_ROUNDS = 6;
-
-const FACT_SCHEMA = {
-  type: "object" as const,
-  properties: {
-    label: { type: "string" },
-    value: {},
-    unit: { type: "string" },
-    source: { type: "string" },
-    fetched_at: { type: "string", description: "ISO8601" },
-    confidence: { type: "string", enum: ["measured", "reported", "estimated"] },
-  },
-  required: ["label", "value", "source", "fetched_at", "confidence"],
-};
-
-function emitEnvelopeTool(): Anthropic.Tool {
-  return {
-    name: EMIT_ENVELOPE_TOOL,
-    description:
-      "ส่งคำตอบสุดท้ายกลับเป็น envelope ตามสคีมาที่กำหนด ต้องเรียก tool นี้เป็นขั้นตอนสุดท้ายเสมอ ห้ามตอบเป็นข้อความธรรมดา",
-    input_schema: {
-      type: "object",
-      properties: {
-        status: {
-          type: "string",
-          enum: ["ok", "partial", "failed", "needs_input", "unresolved"],
-        },
-        message: { type: "string", description: "ข้อความที่ผู้ใช้จะได้อ่าน" },
-        facts: { type: "array", items: FACT_SCHEMA },
-        flags: {
-          type: "array",
-          items: {
-            type: "string",
-            enum: [
-              "stale_data",
-              "unverified_number",
-              "hallucinated_tool",
-              "out_of_scope",
-              "safety_escalation",
-              "budget_warning",
-              "needs_human",
-            ],
-          },
-        },
-        memory_writes: {
-          type: "array",
-          items: {
-            type: "object",
-            properties: {
-              table: { type: "string" },
-              op: { type: "string", enum: ["insert", "update"] },
-              payload: { type: "object" },
-            },
-            required: ["table", "op", "payload"],
-          },
-        },
-        digest_update: { type: "string", description: "สรุปย่อ ไม่เกิน 400 ตัวอักษร" },
-        next_action: {
-          type: "object",
-          properties: {
-            kind: { type: "string", enum: ["none", "ask_user", "handoff", "retry"] },
-            target: { type: "string" },
-            question: { type: "string" },
-          },
-          required: ["kind"],
-        },
-      },
-      required: ["status", "message"],
-    },
-  };
-}
-
 export interface RunAgentOptions {
-  client: Anthropic;
   agent: AgentName;
   model: string;
   systemPrompt: string;
@@ -102,94 +32,94 @@ export interface RunAgentOptions {
   traceId: string;
 }
 
+const MCP_SERVER_KEY = "tools";
+const MAX_TURNS = 8;
+
+// ตัดฟิลด์ที่โค้ดเป็นคนเติมเอง ไม่ให้โมเดลต้องกรอก (และกันโมเดลมั่วค่าที่ควรมาจากระบบเท่านั้น)
+const AGENT_OUTPUT_SCHEMA = Envelope.omit({
+  schema_version: true,
+  trace_id: true,
+  agent: true,
+  usage: true,
+  tools_used: true,
+});
+const OUTPUT_JSON_SCHEMA = z.toJSONSchema(AGENT_OUTPUT_SCHEMA, { target: "draft-7" });
+
 export async function runAgent(opts: RunAgentOptions): Promise<AgentRunResult> {
-  const domainToolByName = new Map(opts.tools.map((t) => [t.name, t]));
-  const anthropicTools: Anthropic.Tool[] = [
-    ...opts.tools.map((t) => ({
-      name: t.name,
-      description: t.description,
-      input_schema: t.input_schema,
-    })),
-    emitEnvelopeTool(),
-  ];
-
-  const messages: Anthropic.MessageParam[] = [{ role: "user", content: opts.userMessage }];
-  const usage: AgentUsage = { input_tokens: 0, output_tokens: 0, cache_read_tokens: 0 };
   const toolsUsed: EnvelopeType["tools_used"] = [];
-  const fullSystemPrompt = `${opts.systemPrompt}\n\n## รูปแบบคำตอบบังคับ (ระบบ)\nคุณต้องเรียก tool ชื่อ ${EMIT_ENVELOPE_TOOL} เป็นขั้นตอนสุดท้ายเสมอเพื่อส่งคำตอบ ห้ามตอบเป็นข้อความธรรมดาเฉยๆ`;
 
-  for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
-    const response = await opts.client.messages.create({
-      model: opts.model,
-      max_tokens: 1536,
-      system: [{ type: "text", text: fullSystemPrompt, cache_control: { type: "ephemeral" } }],
-      tools: anthropicTools,
-      messages,
-    });
-
-    usage.input_tokens += response.usage.input_tokens;
-    usage.output_tokens += response.usage.output_tokens;
-    usage.cache_read_tokens += response.usage.cache_read_input_tokens ?? 0;
-
-    const toolUseBlocks = response.content.filter(
-      (b): b is Anthropic.ToolUseBlock => b.type === "tool_use",
-    );
-    const emitBlock = toolUseBlocks.find((b) => b.name === EMIT_ENVELOPE_TOOL);
-
-    if (emitBlock) {
-      const input = emitBlock.input as Record<string, unknown>;
-      const envelope = Envelope.parse({
-        schema_version: "1.0",
-        trace_id: opts.traceId,
-        agent: opts.agent,
-        tools_used: toolsUsed,
-        usage: { input: usage.input_tokens, output: usage.output_tokens, model: opts.model },
-        ...input,
-      });
-      return { envelope, usage };
-    }
-
-    if (toolUseBlocks.length === 0) {
-      throw new Error(
-        `Agent "${opts.agent}" ตอบโดยไม่เรียก ${EMIT_ENVELOPE_TOOL} — ไม่ผ่านสัญญา envelope`,
-      );
-    }
-
-    messages.push({ role: "assistant", content: response.content });
-
-    const toolResults: Anthropic.ToolResultBlockParam[] = [];
-    for (const block of toolUseBlocks) {
-      const def = domainToolByName.get(block.name);
+  const mcpTools: SdkMcpToolDefinition<Record<string, z.ZodTypeAny>>[] = opts.tools.map((t) =>
+    tool(t.name, t.description, t.inputSchema, async (args) => {
       const start = Date.now();
       let ok = true;
       let result: unknown;
       try {
-        if (!def) throw new Error(`ไม่รู้จัก tool ชื่อ "${block.name}"`);
-        result = await def.handler(block.input as Record<string, unknown>);
+        result = await t.handler(args as Record<string, unknown>);
       } catch (err) {
         ok = false;
         result = { error: err instanceof Error ? err.message : String(err) };
       }
-      const ms = Date.now() - start;
-      toolsUsed.push({
-        name: block.name,
-        args_hash: hashArgs(block.input),
-        ok,
-        ms,
-      });
-      toolResults.push({
-        type: "tool_result",
-        tool_use_id: block.id,
-        content: JSON.stringify(result),
-        is_error: !ok,
-      });
+      toolsUsed.push({ name: t.name, args_hash: hashArgs(args), ok, ms: Date.now() - start });
+      return {
+        content: [{ type: "text" as const, text: JSON.stringify(result) }],
+        structuredContent: result as Record<string, unknown>,
+        isError: !ok,
+      };
+    }),
+  );
+
+  const server = createSdkMcpServer({
+    name: `${opts.agent}-tools`,
+    version: "1.0.0",
+    tools: mcpTools,
+  });
+
+  let usage: AgentUsage = { input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cost_usd: 0 };
+  let structuredOutput: unknown;
+  let resultSubtype: string | undefined;
+
+  for await (const message of query({
+    prompt: opts.userMessage,
+    options: {
+      model: opts.model,
+      systemPrompt: opts.systemPrompt,
+      tools: [], // ปิด built-in tools ทั้งหมด (Read/Bash/WebSearch/ฯลฯ) — ใช้ได้แค่ domain tool ที่กำหนดเองเท่านั้น
+      mcpServers: { [MCP_SERVER_KEY]: server },
+      allowedTools: mcpTools.map((t) => `mcp__${MCP_SERVER_KEY}__${t.name}`),
+      outputFormat: { type: "json_schema", schema: OUTPUT_JSON_SCHEMA },
+      maxTurns: MAX_TURNS,
+    },
+  })) {
+    if (message.type === "result") {
+      resultSubtype = message.subtype;
+      usage = {
+        input_tokens: message.usage?.input_tokens ?? 0,
+        output_tokens: message.usage?.output_tokens ?? 0,
+        cache_read_tokens: message.usage?.cache_read_input_tokens ?? 0,
+        cost_usd: message.total_cost_usd ?? 0,
+      };
+      if (message.subtype === "success" && "structured_output" in message) {
+        structuredOutput = message.structured_output;
+      }
     }
-    messages.push({ role: "user", content: toolResults });
   }
 
-  throw new Error(
-    `Agent "${opts.agent}" ไม่ส่ง envelope ภายใน ${MAX_TOOL_ROUNDS} รอบของการเรียก tool`,
-  );
+  if (!structuredOutput) {
+    throw new Error(
+      `Agent "${opts.agent}" ไม่ได้ผลลัพธ์แบบ structured output ที่ตรงสคีมา (result subtype: ${resultSubtype ?? "ไม่มี result message เลย"})`,
+    );
+  }
+
+  const envelope = Envelope.parse({
+    schema_version: "1.0",
+    trace_id: opts.traceId,
+    agent: opts.agent,
+    tools_used: toolsUsed,
+    usage: { input: usage.input_tokens, output: usage.output_tokens, model: opts.model },
+    ...(structuredOutput as Record<string, unknown>),
+  });
+
+  return { envelope, usage };
 }
 
 function hashArgs(input: unknown): string {

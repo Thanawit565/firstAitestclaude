@@ -1,4 +1,5 @@
 import type Database from "better-sqlite3";
+import { z } from "zod";
 import type { ToolDef } from "../agents/base.js";
 
 interface WorkoutInput {
@@ -26,17 +27,13 @@ export function vitaTools(db: Database.Database): ToolDef[] {
     {
       name: "logWorkout",
       description: "บันทึกการเทรนของวันที่ระบุลงฐานข้อมูล",
-      input_schema: {
-        type: "object",
-        properties: {
-          date: { type: "string", description: "YYYY-MM-DD" },
-          type: { type: "string", description: "เช่น เวท, คาร์ดิโอ, พัก" },
-          exercises: { type: "array", items: { type: "string" } },
-          duration_min: { type: "number" },
-          rpe: { type: "number", description: "1-10" },
-          note: { type: "string" },
-        },
-        required: ["date", "type", "exercises"],
+      inputSchema: {
+        date: z.string().describe("YYYY-MM-DD"),
+        type: z.string().describe("เช่น เวท, คาร์ดิโอ, พัก"),
+        exercises: z.array(z.string()),
+        duration_min: z.number().optional(),
+        rpe: z.number().describe("1-10").optional(),
+        note: z.string().optional(),
       },
       handler: async (raw) => {
         const input = raw as unknown as WorkoutInput;
@@ -59,22 +56,16 @@ export function vitaTools(db: Database.Database): ToolDef[] {
     {
       name: "logNutrition",
       description: "บันทึกโภชนาการของวันที่ระบุลงฐานข้อมูล",
-      input_schema: {
-        type: "object",
-        properties: {
-          date: { type: "string", description: "YYYY-MM-DD" },
-          protein_g: { type: "number" },
-          kcal: { type: "number" },
-          note: { type: "string" },
-        },
-        required: ["date"],
+      inputSchema: {
+        date: z.string().describe("YYYY-MM-DD"),
+        protein_g: z.number().optional(),
+        kcal: z.number().optional(),
+        note: z.string().optional(),
       },
       handler: async (raw) => {
         const input = raw as unknown as NutritionInput;
         const info = db
-          .prepare(
-            `INSERT INTO nutrition (date, protein_g, kcal, note) VALUES (?, ?, ?, ?)`,
-          )
+          .prepare(`INSERT INTO nutrition (date, protein_g, kcal, note) VALUES (?, ?, ?, ?)`)
           .run(input.date, input.protein_g ?? null, input.kcal ?? null, input.note ?? null);
         return { id: info.lastInsertRowid };
       },
@@ -82,12 +73,8 @@ export function vitaTools(db: Database.Database): ToolDef[] {
     {
       name: "getHistory",
       description: "ดึงประวัติการเทรนและโภชนาการย้อนหลัง N วัน จากฐานข้อมูลจริง",
-      input_schema: {
-        type: "object",
-        properties: {
-          days: { type: "number", description: "จำนวนวันย้อนหลัง" },
-        },
-        required: ["days"],
+      inputSchema: {
+        days: z.number().describe("จำนวนวันย้อนหลัง"),
       },
       handler: async (raw) => {
         const input = raw as unknown as HistoryInput;

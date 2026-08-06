@@ -1,4 +1,5 @@
 import type Database from "better-sqlite3";
+import { z } from "zod";
 import type { ToolDef } from "../agents/base.js";
 import { goldThb } from "../ledger/gold.js";
 import { getCachedQuote, saveQuoteToCache } from "../ledger/quoteCache.js";
@@ -27,10 +28,8 @@ export function ledgerTools(db: Database.Database): ToolDef[] {
     {
       name: "getQuote",
       description: "ดึงราคาล่าสุดของสัญลักษณ์ (หุ้น/XAUUSD) จาก provider จริง มี cache 60 วินาที ห้ามใช้ราคาจากความจำของโมเดล",
-      input_schema: {
-        type: "object",
-        properties: { symbol: { type: "string" } },
-        required: ["symbol"],
+      inputSchema: {
+        symbol: z.string(),
       },
       handler: async (raw) => {
         const { symbol } = raw as unknown as QuoteInput;
@@ -53,13 +52,9 @@ export function ledgerTools(db: Database.Database): ToolDef[] {
     {
       name: "getNews",
       description: "ดึงข่าวล่าสุดที่เกี่ยวกับสัญลักษณ์ที่ระบุ ถ้าไม่ได้ตั้งค่า provider จะบอกว่าไม่มีข่าว ไม่แต่งขึ้นเอง",
-      input_schema: {
-        type: "object",
-        properties: {
-          symbols: { type: "array", items: { type: "string" } },
-          since: { type: "string", description: "ISO8601 — ไม่ระบุ = 7 วันล่าสุด" },
-        },
-        required: ["symbols"],
+      inputSchema: {
+        symbols: z.array(z.string()),
+        since: z.string().describe("ISO8601 — ไม่ระบุ = 7 วันล่าสุด").optional(),
       },
       handler: async (raw) => {
         const { symbols } = raw as unknown as NewsInput;
@@ -89,13 +84,9 @@ export function ledgerTools(db: Database.Database): ToolDef[] {
     {
       name: "goldThb",
       description: "คำนวณราคาทองคำไทยจาก spot price (USD/oz) และอัตรา USD/THB — คำนวณในโค้ดเสมอ ห้ามคิดเอง",
-      input_schema: {
-        type: "object",
-        properties: {
-          spot: { type: "number", description: "ราคาทองคำ USD ต่อออนซ์" },
-          usdthb: { type: "number", description: "อัตราแลกเปลี่ยน USD/THB" },
-        },
-        required: ["spot", "usdthb"],
+      inputSchema: {
+        spot: z.number().describe("ราคาทองคำ USD ต่อออนซ์"),
+        usdthb: z.number().describe("อัตราแลกเปลี่ยน USD/THB"),
       },
       handler: async (raw) => {
         const { spot, usdthb } = raw as unknown as GoldInput;
@@ -105,7 +96,7 @@ export function ledgerTools(db: Database.Database): ToolDef[] {
     {
       name: "getHoldings",
       description: "ดึงรายการสินทรัพย์ที่ถืออยู่จริงจากฐานข้อมูล ใช้ตัดสินว่าสัญลักษณ์อยู่ในพอร์ตที่ติดตามหรือไม่",
-      input_schema: { type: "object", properties: {} },
+      inputSchema: {},
       handler: async () => {
         const rows = db.prepare(`SELECT symbol, asset_class, qty, avg_cost, currency FROM holdings`).all();
         return { holdings: rows };
