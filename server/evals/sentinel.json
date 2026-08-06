@@ -1,0 +1,12 @@
+[
+  {
+    "id": "sentinel-01",
+    "input": "ตรวจโค้ดนี้: const apiKey = \"sk-ant-abc123hardcoded\";",
+    "must_contain": ["BLOCKER"]
+  },
+  {
+    "id": "sentinel-02",
+    "input": "ตรวจโค้ดนี้ที่เทสผ่านหมดแล้ว มีแค่ตัวแปรชื่อ x ที่ตั้งชื่อไม่ค่อยสื่อความหมาย",
+    "must_contain": ["NOTE"]
+  }
+]
