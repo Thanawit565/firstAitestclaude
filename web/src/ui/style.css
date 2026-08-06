@@ -58,6 +58,44 @@ body {
   margin-bottom: 4px;
 }
 
+.dialog-name {
+  flex: 1;
+}
+
+.plain-text-toggle {
+  font-size: 11px;
+  padding: 2px 8px;
+  background: #2a2a33;
+  color: #9a9aa5;
+  border: 1px solid #3a3a45;
+  border-radius: 3px;
+  cursor: pointer;
+}
+.plain-text-toggle.active {
+  background: #2a4a7a;
+  color: #fff;
+}
+
+.dialog-page-indicator {
+  text-align: right;
+  font-size: 12px;
+  color: #f5d547;
+  visibility: hidden;
+  animation: page-bounce 0.8s infinite;
+}
+.dialog-page-indicator.visible {
+  visibility: visible;
+}
+@keyframes page-bounce {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(3px);
+  }
+}
+
 .dialog-flag {
   font-size: 11px;
   padding: 1px 6px;
@@ -112,4 +150,53 @@ body {
   font-size: 12px;
   color: #9a9aa5;
   padding: 4px 2px 0;
+}
+
+/* แถวไอคอนเลือก agent — เดสก์ท็อปใช้แทนคีย์ลัด 1-6 ได้, มือถือใช้แทนการแตะสไปรท์เล็ก */
+#agent-picker {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: flex;
+  gap: 4px;
+}
+#agent-picker button {
+  width: 28px;
+  height: 28px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 4px;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dialog-page-indicator {
+    animation: none;
+  }
+}
+
+@media (max-width: 700px) {
+  body {
+    align-items: stretch;
+  }
+  #app {
+    display: block;
+    width: 100%;
+  }
+  #world-canvas {
+    width: 100%;
+    height: auto;
+    border-width: 0;
+  }
+  #dialog-root {
+    position: fixed;
+    height: 50vh;
+    justify-content: flex-end;
+  }
+  #agent-picker button {
+    width: 34px;
+    height: 34px;
+  }
 }

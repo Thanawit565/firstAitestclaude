@@ -8,6 +8,7 @@ export interface InputHandlers {
   onSelectActor: (agent: AgentId) => void;
   onEscape: () => void;
   onFocusInput: () => void;
+  onAdvancePage: () => void;
 }
 
 function hitTest(actors: Actor[], worldX: number, worldY: number): Actor | undefined {
@@ -31,9 +32,19 @@ export function attachInput(canvas: HTMLCanvasElement, actors: Actor[], handlers
       handlers.onEscape();
       return;
     }
+
+    // กำลังพิมพ์อยู่ในช่องข้อความ — ห้าม hotkey อื่นแย่งคีย์ (บั๊กเดิม: เลข 1-6 ในข้อความไปสลับตัวละคร)
+    const isTyping = ev.target instanceof HTMLInputElement || ev.target instanceof HTMLTextAreaElement;
+    if (isTyping) return;
+
     if (ev.key === "/") {
       ev.preventDefault();
       handlers.onFocusInput();
+      return;
+    }
+    if (ev.key === " ") {
+      ev.preventDefault();
+      handlers.onAdvancePage();
       return;
     }
     const index = Number(ev.key) - 1;

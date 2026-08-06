@@ -7,6 +7,8 @@ import { updateBehavior } from "./world/world/behavior.js";
 import { AgentStore } from "./world/state/agentStore.js";
 import { DialogBox } from "./ui/DialogBox.js";
 
+const REDUCED_MOTION = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
 const canvas = document.getElementById("world-canvas") as HTMLCanvasElement;
 canvas.width = camera.canvasWidth();
 canvas.height = camera.canvasHeight();
@@ -24,11 +26,26 @@ attachInput(canvas, store.actors, {
   onSelectActor: (agent) => dialogBox.open(agent),
   onEscape: () => dialogBox.close(),
   onFocusInput: () => dialogBox.focusInput(),
+  onAdvancePage: () => dialogBox.advancePage(),
 });
+
+// แถวไอคอน 6 ปุ่มเลือก agent — จำเป็นบนมือถือที่แตะสไปรท์ 16px แม่นยำไม่พอ (docs/04 §8)
+const picker = document.getElementById("agent-picker") as HTMLElement;
+for (const actor of store.actors) {
+  const btn = document.createElement("button");
+  btn.textContent = actor.label.slice(0, 2);
+  btn.style.background = actor.colorHex;
+  btn.title = actor.label;
+  btn.addEventListener("click", () => dialogBox.open(actor.agent));
+  picker.appendChild(btn);
+}
 
 startLoop(
   (dtMs, nowMs) => {
-    for (const actor of store.actors) updateBehavior(actor, dtMs, nowMs);
+    // prefers-reduced-motion → ปิดการเดินสุ่ม (docs/04 §8) ตัวละครยืนนิ่งจนกว่าจะมีสถานะจริงมาอัปเดต
+    if (!REDUCED_MOTION) {
+      for (const actor of store.actors) updateBehavior(actor, dtMs, nowMs);
+    }
   },
   (nowMs) => {
     ctx.drawImage(tilemapCanvas, 0, 0, canvas.width, canvas.height);
