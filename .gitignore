@@ -5,6 +5,7 @@ node_modules/
 **/data/*.db-journal
 **/data/*.db-wal
 **/data/*.db-shm
+**/data/backups/
 dist/
 *.tsbuildinfo
 *.log

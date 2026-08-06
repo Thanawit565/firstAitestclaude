@@ -148,7 +148,12 @@ async function main(): Promise<void> {
   const ledger = await runAgentEvals(client, "ledger", model);
   console.log(`ledger: ${ledger.passed}/${ledger.total} ผ่าน · ต้นทุนประมาณ $${ledger.costUsd.toFixed(4)}`);
 
-  if (router.passed < 18 || vita.passed < vita.total || ledger.passed < ledger.total) process.exit(1);
+  console.log("\n== muse ==");
+  const muse = await runAgentEvals(client, "muse", model);
+  console.log(`muse: ${muse.passed}/${muse.total} ผ่าน · ต้นทุนประมาณ $${muse.costUsd.toFixed(4)}`);
+
+  const allPassed = vita.passed === vita.total && ledger.passed === ledger.total && muse.passed === muse.total;
+  if (router.passed < 18 || !allPassed) process.exit(1);
 }
 
 main().catch((err) => {

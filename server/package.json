@@ -9,6 +9,9 @@
     "chat": "tsx src/cli.ts",
     "forge": "tsx src/forgeCli.ts",
     "holdings": "tsx src/holdingsCli.ts",
+    "db-backup": "tsx src/dbBackupCli.ts",
+    "db-restore": "tsx src/dbRestoreCli.ts",
+    "scheduler": "tsx src/schedulerMain.ts",
     "eval": "tsx evals/run.ts",
     "cost": "tsx src/cost.ts"
   },

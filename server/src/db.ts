@@ -55,6 +55,16 @@ CREATE TABLE IF NOT EXISTS usage_log (
   input_tokens INTEGER, output_tokens INTEGER, cache_read_tokens INTEGER,
   cost_usd REAL, triggered_by TEXT  -- 'user' | 'scheduler'
 );
+
+-- โดเมนเฉพาะ: Muse
+CREATE TABLE IF NOT EXISTS concepts (
+  id INTEGER PRIMARY KEY, ts TEXT, title TEXT, content TEXT
+);
+
+-- Phase 6: เวลาที่ scheduler job แต่ละตัวรันครั้งล่าสุด กันยิงซ้ำในหน้าต่างเวลาเดียวกัน
+CREATE TABLE IF NOT EXISTS scheduler_runs (
+  job TEXT PRIMARY KEY, last_run_at TEXT NOT NULL
+);
 `;
 
 export function openDb(path: string): Database.Database {
@@ -76,4 +86,6 @@ export const TABLE_NAMES = [
   "holdings",
   "quotes_cache",
   "usage_log",
+  "concepts",
+  "scheduler_runs",
 ] as const;
