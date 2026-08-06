@@ -8,6 +8,7 @@
     "migrate": "tsx src/migrate.ts",
     "chat": "tsx src/cli.ts",
     "forge": "tsx src/forgeCli.ts",
+    "holdings": "tsx src/holdingsCli.ts",
     "eval": "tsx evals/run.ts",
     "cost": "tsx src/cost.ts"
   },

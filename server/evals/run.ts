@@ -6,7 +6,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import type { Envelope } from "@agent-world/shared";
 import { openDb } from "../src/db.js";
 import { runAgent } from "../src/agents/base.js";
-import { vitaTools } from "../src/tools/vita.js";
+import { loadAgentPrompt, loadAgentTools, type SupportedAgent } from "../src/agents/registry.js";
 import { routeByKeyword, routeMessage, type RouteTarget } from "../src/jarvis/router.js";
 import { estimateCostUsd } from "../src/budget.js";
 
@@ -39,9 +39,9 @@ interface SuiteResult {
   costUsd: number;
 }
 
-async function runVitaEvals(client: Anthropic, model: string): Promise<SuiteResult> {
-  const cases: EvalCase[] = JSON.parse(readFileSync(join(__dirname, "vita.json"), "utf-8"));
-  const basePrompt = readFileSync(join(__dirname, "../src/agents/prompts/vita.md"), "utf-8");
+async function runAgentEvals(client: Anthropic, agent: SupportedAgent, model: string): Promise<SuiteResult> {
+  const cases: EvalCase[] = JSON.parse(readFileSync(join(__dirname, `${agent}.json`), "utf-8"));
+  const basePrompt = loadAgentPrompt(agent);
 
   let passed = 0;
   let inputTokens = 0;
@@ -53,10 +53,10 @@ async function runVitaEvals(client: Anthropic, model: string): Promise<SuiteResu
     try {
       const { envelope, usage } = await runAgent({
         client,
-        agent: "vita",
+        agent,
         model,
         systemPrompt: basePrompt,
-        tools: vitaTools(db),
+        tools: loadAgentTools(agent, db),
         userMessage: testCase.input,
         traceId: `eval-${testCase.id}`,
       });
@@ -141,10 +141,14 @@ async function main(): Promise<void> {
   console.log(`router: ${router.passed}/${router.total} ผ่าน (ต้องการ ≥ 18/20 ตาม docs/05 §3 Phase 2)`);
 
   console.log("\n== vita ==");
-  const vita = await runVitaEvals(client, model);
+  const vita = await runAgentEvals(client, "vita", model);
   console.log(`vita: ${vita.passed}/${vita.total} ผ่าน · ต้นทุนประมาณ $${vita.costUsd.toFixed(4)}`);
 
-  if (router.passed < 18 || vita.passed < vita.total) process.exit(1);
+  console.log("\n== ledger ==");
+  const ledger = await runAgentEvals(client, "ledger", model);
+  console.log(`ledger: ${ledger.passed}/${ledger.total} ผ่าน · ต้นทุนประมาณ $${ledger.costUsd.toFixed(4)}`);
+
+  if (router.passed < 18 || vita.passed < vita.total || ledger.passed < ledger.total) process.exit(1);
 }
 
 main().catch((err) => {

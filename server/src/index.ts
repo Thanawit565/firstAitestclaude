@@ -1,12 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import Fastify, { type FastifyReply } from "fastify";
 import Anthropic from "@anthropic-ai/sdk";
 import { openDb } from "./db.js";
 import { runAgent } from "./agents/base.js";
-import { vitaTools } from "./tools/vita.js";
+import { isSupportedAgent, loadAgentPrompt, loadAgentTools, type SupportedAgent } from "./agents/registry.js";
 import { applyMemoryWrites, formatMemoryForPrompt, getWorkingMemory, updateDigest } from "./memory/workingMemory.js";
 import { checkBudgetBeforeRequest, estimateCostUsd } from "./budget.js";
 import { validateEnvelope } from "./jarvis/validator.js";
@@ -18,11 +17,6 @@ try {
   // ไม่มี .env — โหมด dev ที่ยังไม่ตั้งค่า key ก็ให้ยกเซิร์ฟเวอร์ขึ้นได้ แล้วค่อยแจ้ง error ต่อ request
 }
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-
-// Phase 3: มีแค่ Vita ที่ทำ agent runner + tools ไว้แล้ว (Phase 1) ตัวอื่นรอ Phase 4-6
-const SUPPORTED_AGENTS = new Set(["vita"]);
-
 const db = openDb(process.env.DB_PATH ?? "./data/agentworld.db");
 const model = process.env.MODEL_DEFAULT ?? "claude-sonnet-5";
 const budgetConfig = {
@@ -30,7 +24,6 @@ const budgetConfig = {
   schedulerBudgetUsd: Number(process.env.SCHEDULER_BUDGET_USD ?? 0.3),
   maxTokensPerRequest: Number(process.env.MAX_TOKENS_PER_REQUEST ?? 40_000),
 };
-const vitaPrompt = readFileSync(join(__dirname, "agents/prompts/vita.md"), "utf-8");
 
 const fastify = Fastify({ logger: true });
 
@@ -86,13 +79,14 @@ fastify.post<{ Body: MessageBody }>("/api/message", async (request, reply) => {
   sendEvent(reply, "route", { agents: [target.agent], reason: target.reason });
 
   try {
-    if (!SUPPORTED_AGENTS.has(target.agent)) {
+    if (!isSupportedAgent(target.agent)) {
       sendEvent(reply, "error", {
         message: `${target.agent} ยังไม่พร้อมใช้งาน (อยู่ระหว่างพัฒนาตาม docs/05 roadmap)`,
         recoverable: true,
       });
       return;
     }
+    const agent: SupportedAgent = target.agent;
 
     const apiKey = process.env.ANTHROPIC_API_KEY;
     if (!apiKey) {
@@ -106,24 +100,25 @@ fastify.post<{ Body: MessageBody }>("/api/message", async (request, reply) => {
       return;
     }
 
-    sendEvent(reply, "status", { agent: "vita", state: "thinking" });
+    sendEvent(reply, "status", { agent, state: "thinking" });
 
     const client = new Anthropic({ apiKey });
-    const memory = getWorkingMemory(db, "vita");
-    const systemPrompt = `${vitaPrompt}\n\n## ความจำล่าสุด\n${formatMemoryForPrompt(memory)}`;
+    const basePrompt = loadAgentPrompt(agent);
+    const memory = getWorkingMemory(db, agent);
+    const systemPrompt = `${basePrompt}\n\n## ความจำล่าสุด\n${formatMemoryForPrompt(memory)}`;
 
     const { envelope: rawEnvelope, usage } = await runAgent({
       client,
-      agent: "vita",
+      agent,
       model,
       systemPrompt,
-      tools: vitaTools(db),
+      tools: loadAgentTools(agent, db),
       userMessage: userText,
       traceId,
     });
 
     for (const t of rawEnvelope.tools_used) {
-      sendEvent(reply, "tool", { agent: "vita", name: t.name });
+      sendEvent(reply, "tool", { agent, name: t.name });
     }
 
     // Validator: โค้ดล้วน — โหมด pass-through คือคำตอบของ agent ถึงผู้ใช้ตรงๆ ไม่มีใครเขียนใหม่
@@ -144,7 +139,7 @@ fastify.post<{ Body: MessageBody }>("/api/message", async (request, reply) => {
     // แทน token จริงจากโมเดล — ถ้าจะสตรีมจริงต้องเปลี่ยน runAgent ไปใช้ streaming API ทีหลัง
     const CHUNK_SIZE = 12;
     for (let i = 0; i < envelope.message.length; i += CHUNK_SIZE) {
-      sendEvent(reply, "delta", { agent: "vita", text: envelope.message.slice(i, i + CHUNK_SIZE) });
+      sendEvent(reply, "delta", { agent, text: envelope.message.slice(i, i + CHUNK_SIZE) });
       await sleep(20);
     }
 
@@ -154,15 +149,15 @@ fastify.post<{ Body: MessageBody }>("/api/message", async (request, reply) => {
       `INSERT INTO messages (ts, direction, agent, content, envelope_json, trace_id) VALUES (?, 'user', NULL, ?, NULL, ?)`,
     ).run(now, userText, traceId);
     db.prepare(
-      `INSERT INTO messages (ts, direction, agent, content, envelope_json, trace_id) VALUES (?, 'agent', 'vita', ?, ?, ?)`,
-    ).run(now, envelope.message, JSON.stringify(envelope), traceId);
+      `INSERT INTO messages (ts, direction, agent, content, envelope_json, trace_id) VALUES (?, 'agent', ?, ?, ?, ?)`,
+    ).run(now, agent, envelope.message, JSON.stringify(envelope), traceId);
     db.prepare(
       `INSERT INTO usage_log (ts, trace_id, agent, model, input_tokens, output_tokens, cache_read_tokens, cost_usd, triggered_by)
-       VALUES (?, ?, 'vita', ?, ?, ?, ?, ?, 'user')`,
-    ).run(now, traceId, model, usage.input_tokens, usage.output_tokens, usage.cache_read_tokens, costUsd);
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'user')`,
+    ).run(now, traceId, agent, model, usage.input_tokens, usage.output_tokens, usage.cache_read_tokens, costUsd);
 
-    applyMemoryWrites(db, "vita", envelope.memory_writes);
-    updateDigest(db, "vita", envelope.digest_update);
+    applyMemoryWrites(db, agent, envelope.memory_writes);
+    updateDigest(db, agent, envelope.digest_update);
 
     sendEvent(reply, "usage", {
       cost_usd: costUsd,
