@@ -48,7 +48,7 @@ export const Envelope = z.object({
       z.object({
         table: z.string(),
         op: z.enum(["insert", "update"]),
-        payload: z.record(z.any()),
+        payload: z.record(z.string(), z.any()),
       }),
     )
     .default([]),
