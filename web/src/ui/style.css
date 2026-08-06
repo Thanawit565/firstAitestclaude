@@ -1,0 +1,115 @@
+@import url("https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;600&display=swap");
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: #0a0a0d;
+  color: #e8e8e8;
+  font-family: "IBM Plex Sans Thai", sans-serif;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 100vh;
+}
+
+#app {
+  position: relative;
+  display: inline-block;
+}
+
+#world-canvas {
+  image-rendering: pixelated;
+  display: block;
+  border: 2px solid #2a2a33;
+}
+
+#dialog-root {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: none;
+  flex-direction: column;
+  padding: 8px;
+  background: rgba(10, 10, 13, 0.85);
+  border-top: 2px solid #3a3a45;
+}
+
+#dialog-root.open {
+  display: flex;
+}
+
+.dialog-box {
+  border: 2px solid #4a4a58;
+  border-radius: 4px;
+  background: #16161c;
+  padding: 8px 10px;
+  margin-bottom: 6px;
+}
+
+.dialog-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.dialog-flag {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 3px;
+}
+.dialog-flag.yellow {
+  background: #7a6a1a;
+  color: #ffe8a0;
+}
+.dialog-flag.red {
+  background: #7a2020;
+  color: #ffb0b0;
+}
+.dialog-flag.blue {
+  background: #1a4a7a;
+  color: #b0d8ff;
+}
+
+.dialog-message {
+  min-height: 3em;
+  white-space: pre-wrap;
+  cursor: pointer;
+}
+
+.dialog-input-row {
+  display: flex;
+  gap: 6px;
+}
+
+.dialog-input-row input {
+  flex: 1;
+  padding: 6px 8px;
+  background: #0e0e12;
+  border: 1px solid #3a3a45;
+  color: #e8e8e8;
+  border-radius: 3px;
+  font-family: inherit;
+}
+
+.dialog-input-row button {
+  padding: 6px 14px;
+  background: #2a4a7a;
+  color: #fff;
+  border: none;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.status-hud {
+  display: flex;
+  gap: 16px;
+  font-size: 12px;
+  color: #9a9aa5;
+  padding: 4px 2px 0;
+}

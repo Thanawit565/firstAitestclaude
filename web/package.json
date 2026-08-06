@@ -4,6 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "echo \"web not implemented yet — see docs/05 Phase 3\" && exit 0"
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build"
+  },
+  "devDependencies": {
+    "vite": "^6.0.0"
   }
 }
